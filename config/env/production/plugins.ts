@@ -1,6 +1,8 @@
 import type { Core } from "@strapi/strapi"
 
-export default ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => {
+export default ({
+  env,
+}: Core.Config.Shared.ConfigParams): Core.Config.Plugin => {
   return {
     // ...
 
@@ -22,8 +24,8 @@ export default ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
           },
         },
         settings: {
-          defaultFrom: "mark@platformable.com",
-          defaultReplyTo: "mark@platformable.com",
+          defaultFrom: "alexei@platformable.com",
+          defaultReplyTo: "alexei@platformable.com",
         },
       },
     },
