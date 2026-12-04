@@ -60,8 +60,8 @@ const config = ({
         },
       },
       settings: {
-        defaultFrom: "alexei@platformable.com",
-        defaultReplyTo: "alexei@platformable.com",
+        defaultFrom: "mark@platformable.com",
+        defaultReplyTo: "mark@platformable.com",
       },
     },
   },
