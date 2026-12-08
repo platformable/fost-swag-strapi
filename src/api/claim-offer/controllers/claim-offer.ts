@@ -7,7 +7,8 @@
  *    ignored, so recipients and offer details can't be spoofed)
  *  - after the claim is saved it sends an email to the claimer, an email to
  *    the offer owner (`offer.contact_email`) and a Discord alert
- *    (`DISCORD_WEBHOOK_URL`)
+ *    (`DISCORD_WEBHOOK_URL`), followed by a second Discord alert saying
+ *    whether the emails were sent
  */
 
 import { factories } from "@strapi/strapi"
@@ -17,9 +18,28 @@ import {
   buildOwnerEmail,
   type ClaimEmailOffer,
 } from "../../../utils/claim-emails"
-import { sendClaimDiscordAlert } from "../../../utils/discord"
+import {
+  sendClaimDiscordAlert,
+  sendClaimEmailStatusAlert,
+  type ClaimEmailStatus,
+} from "../../../utils/discord"
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+function settledStatus(
+  results: PromiseSettledResult<unknown>[],
+  jobs: { label: string }[],
+  label: string,
+): Pick<ClaimEmailStatus, "status" | "error"> {
+  const i = jobs.findIndex((j) => j.label === label)
+  const r = results[i]
+  if (!r) return { status: "skipped" }
+  if (r.status === "fulfilled") return { status: "sent" }
+  return {
+    status: "failed",
+    error: String((r.reason as Error)?.message ?? r.reason).slice(0, 300),
+  }
+}
 
 export default factories.createCoreController(
   "api::claim-offer.claim-offer",
@@ -106,6 +126,37 @@ export default factories.createCoreController(
       }
 
       const results = await Promise.allSettled(jobs.map((j) => j.send))
+
+      // Second Discord alert: did the emails go out?
+      const emailStatuses: ClaimEmailStatus[] = [
+        {
+          label: "Claimer email",
+          recipient: email,
+          ...settledStatus(results, jobs, "claimer email"),
+        },
+        EMAIL_RE.test(ownerEmail)
+          ? {
+              label: "Owner email",
+              recipient: ownerEmail,
+              ...settledStatus(results, jobs, "owner email"),
+            }
+          : {
+              label: "Owner email",
+              recipient: ownerEmail,
+              status: "skipped",
+              error: "Offer has no valid contact_email",
+            },
+      ]
+      try {
+        await sendClaimEmailStatusAlert(offer, email, emailStatuses)
+      } catch (e) {
+        strapi.log.error(
+          `[claim-offer] Failed to send email status Discord alert for claim ${claim.documentId}: ${
+            (e as Error)?.message ?? e
+          }`,
+        )
+      }
+
       results.forEach((r, i) => {
         if (r.status === "rejected") {
           strapi.log.error(

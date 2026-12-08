@@ -7,6 +7,7 @@
 import type { ClaimEmailOffer } from "./claim-emails"
 
 const GREEN = 3066993
+const RED = 15158332
 
 // Discord rejects empty field values and values over 1024 characters
 const field = (name: string, value: unknown, inline = false) => {
@@ -42,6 +43,11 @@ export async function sendClaimDiscordAlert(
     ],
   }
 
+  await postToDiscord(webhookUrl, body)
+  return true
+}
+
+async function postToDiscord(webhookUrl: string, body: unknown) {
   const res = await fetch(webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,5 +58,55 @@ export async function sendClaimDiscordAlert(
     const text = await res.text().catch(() => "")
     throw new Error(`Discord responded ${res.status}: ${text.slice(0, 200)}`)
   }
+}
+
+export type ClaimEmailStatus = {
+  label: string
+  recipient: string
+  status: "sent" | "failed" | "skipped"
+  error?: string
+}
+
+/**
+ * Second alert: reports whether the claim emails were sent.
+ * Green when none failed, red when at least one failed.
+ * "sent" means the SMTP server accepted the message, not that it was delivered.
+ */
+export async function sendClaimEmailStatusAlert(
+  offer: ClaimEmailOffer,
+  claimerEmail: string,
+  statuses: ClaimEmailStatus[],
+): Promise<boolean> {
+  const webhookUrl = process.env.DISCORD_WEBHOOK_URL?.trim()
+  if (!webhookUrl) return false
+
+  const failed = statuses.some((s) => s.status === "failed")
+  const icon = { sent: "✅", failed: "❌", skipped: "⚠️" }
+  const title = failed
+    ? "❌ Claim emails NOT sent"
+    : "✅ Claim emails sent"
+
+  const body = {
+    embeds: [
+      {
+        title: `${title}: ${offer.offer_title ?? "Untitled offer"}`.slice(0, 256),
+        color: failed ? RED : GREEN,
+        fields: [
+          field("Claimed by", claimerEmail),
+          ...statuses.map((s) =>
+            field(
+              s.label,
+              `${icon[s.status]} ${s.status} — ${s.recipient || "no recipient"}${
+                s.error ? `\n${s.error}` : ""
+              }`,
+            ),
+          ),
+        ],
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  }
+
+  await postToDiscord(webhookUrl, body)
   return true
 }
